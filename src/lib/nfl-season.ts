@@ -133,8 +133,18 @@ export function hasCompleteStoredSchedule(
 export function isGameDateInSeason(date: string, year: number, internalWeek: number): boolean {
   const gameDate = new Date(date);
   if (Number.isNaN(gameDate.getTime())) return false;
-  const expectedYear = internalWeek >= 19 ? year + 1 : year;
-  return gameDate.getUTCFullYear() === expectedYear;
+  const gameYear = gameDate.getUTCFullYear();
+  if (internalWeek >= 19) return gameYear === year + 1;
+
+  // Regular-season games run from late summer through December of the season
+  // year, with the final weeks sometimes rolling into January of the next
+  // calendar year. January of the season year itself belongs to the prior
+  // NFL season and must not validate against this one.
+  const gameMonth = gameDate.getUTCMonth();
+  return (
+    (gameYear === year && gameMonth >= 7) ||
+    (gameYear === year + 1 && gameMonth === 0)
+  );
 }
 
 export function resolveNFLWeekFromCalendar(

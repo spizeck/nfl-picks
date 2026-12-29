@@ -13,6 +13,7 @@ import {
 } from "@/lib/schedule-sync";
 import {
   buildESPNScoreboardUrl,
+  getNFLSeasonYear,
   getScheduleRequest,
   hasCompleteStoredSchedule,
   isGameDateInSeason,
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const week = searchParams.get("week");
     const year =
-      searchParams.get("year") || new Date().getFullYear().toString();
+      searchParams.get("year") || getNFLSeasonYear().toString();
     const refreshScores = searchParams.get("refreshScores") === "true";
 
     if (!week) {

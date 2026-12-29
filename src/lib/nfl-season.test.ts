@@ -127,11 +127,38 @@ test("mismatched top-level and event metadata are rejected", () => {
   assert.equal(isMatchingSchedule(mixed, selection), false);
 });
 
-test("January and February games are accepted only for the preceding NFL season", () => {
+test("late regular-season games may roll into January of the next calendar year", () => {
+  // 2027-01-01T01:15Z is still December 31, 2026 in US Eastern time — the
+  // reported Ravens-Bengals Week 17 failure mode.
+  assert.equal(isGameDateInSeason("2027-01-01T01:15:00Z", 2026, 17), true);
+  assert.equal(isGameDateInSeason("2027-01-10T05:00:00Z", 2026, 18), true);
+  assert.equal(isGameDateInSeason("2026-12-31T20:00:00Z", 2026, 17), true);
+  assert.equal(isGameDateInSeason("2027-01-10T05:00:00Z", 2027, 18), false);
+  assert.equal(isGameDateInSeason("2027-02-01T00:00:00Z", 2026, 18), false);
+  assert.equal(isGameDateInSeason("2025-12-28T18:00:00Z", 2026, 17), false);
+});
+
+test("January and February postseason games are accepted only for the preceding NFL season", () => {
   const wildCard = scoreboard(2026, 3, 1, "2027-01-16T05:00:00Z");
   assert.equal(isMatchingSchedule(wildCard, getScheduleRequest(2026, 19)), true);
   assert.equal(isGameDateInSeason("2027-01-16T05:00:00Z", 2026, 19), true);
   assert.equal(isGameDateInSeason("2027-02-14T23:30:00Z", 2026, 22), true);
+  assert.equal(isGameDateInSeason("2026-12-31T20:00:00Z", 2026, 19), false);
   assert.equal(isGameDateInSeason("2027-01-16T05:00:00Z", 2027, 19), false);
   assert.equal(isGameDateInSeason("2025-09-05T00:20:00Z", 2026, 1), false);
+});
+
+test("schedule-sync identity uses season metadata rather than calendar dates", () => {
+  const selection = getScheduleRequest(2026, 17);
+  const marker = {
+    year: 2026,
+    week: 17,
+    seasonType: 2,
+    espnWeek: 17,
+    eventIds: ["rollover-game"],
+    expiresAtMillis: 2_000,
+  };
+  assert.equal(isValidScheduleSync(marker, selection, 1_000), true);
+  assert.equal(isValidScheduleSync({ ...marker, year: 2027 }, selection, 1_000), false);
+  assert.equal(isValidScheduleSync({ ...marker, week: 18 }, selection, 1_000), false);
 });
