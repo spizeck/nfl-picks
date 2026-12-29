@@ -5,12 +5,13 @@ import {
   ScheduleUnavailableError,
   synchronizeSchedule,
 } from "@/lib/schedule-sync";
+import { getNFLSeasonYear } from "@/lib/nfl-season";
 
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const week = searchParams.get("week");
-    const year = searchParams.get("year") || new Date().getFullYear().toString();
+    const year = searchParams.get("year") || getNFLSeasonYear().toString();
     const forceRefresh = searchParams.get("refresh") === "true";
     
     if (!week) {

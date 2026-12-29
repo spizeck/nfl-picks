@@ -93,6 +93,24 @@ const scoreboard: ESPNScoreboard = {
   ],
 };
 
+function rolloverWeek17Scoreboard(): ESPNScoreboard {
+  const data = structuredClone(scoreboard);
+  data.week = { number: 17 };
+  const event = data.events![0];
+  event.id = "game-17-rollover";
+  event.date = "2027-01-01T01:15:00Z";
+  event.week = { number: 17 };
+  return data;
+}
+
+function jsonFetch(payload: ESPNScoreboard): typeof fetch {
+  return (async () =>
+    new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })) as typeof fetch;
+}
+
 test("a fresh schedule can be loaded, picked, and reloaded without pre-seeded games", async () => {
   const memory = new MemoryFirestore();
   const db = memory as unknown as FirebaseFirestore.Firestore;
@@ -253,4 +271,88 @@ test("one malformed ESPN event prevents all writes and completeness updates", as
   assert.equal(memory.records.has("games/game-2"), false);
   assert.equal(memory.records.has("games/malformed-game"), false);
   assert.equal(markedComplete, false);
+});
+
+test("a Week 17 game rolling into January UTC can sync, be picked, and reload", async () => {
+  const memory = new MemoryFirestore();
+  const db = memory as unknown as FirebaseFirestore.Firestore;
+
+  const { games } = await synchronizeSchedule(db, 2026, 17, {
+    fetchImpl: jsonFetch(rolloverWeek17Scoreboard()),
+    afterCommit: async () => undefined,
+  });
+  assert.equal(games[0].eventId, "game-17-rollover");
+  assert.equal(memory.records.get("games/game-17-rollover")?.date, "2027-01-01T01:15:00Z");
+
+  await saveValidatedPick(
+    db,
+    "test-user",
+    {
+      gameId: "game-17-rollover",
+      selectedTeam: "home",
+      week: 17,
+      year: 2026,
+    },
+    Timestamp.fromDate(new Date("2026-12-31T23:00:00Z"))
+  );
+
+  const reloaded = await memory
+    .collection("users")
+    .doc("test-user")
+    .collection("seasons")
+    .doc("2026")
+    .collection("weeks")
+    .doc("17")
+    .collection("picks")
+    .doc("game-17-rollover")
+    .get();
+  assert.equal(reloaded.exists, true);
+  assert.equal(reloaded.data()?.selectedTeam, "home");
+  assert.equal(reloaded.data()?.result, "pending");
+});
+
+test("incorrect stored season metadata is rejected even inside the rollover window", async () => {
+  const memory = new MemoryFirestore();
+  const db = memory as unknown as FirebaseFirestore.Firestore;
+  const input = {
+    gameId: "game-17-rollover",
+    selectedTeam: "home",
+    week: 17,
+    year: 2026,
+  };
+  const now = Timestamp.fromDate(new Date("2026-12-31T23:00:00Z"));
+  const game = {
+    eventId: "game-17-rollover",
+    date: "2027-01-01T01:15:00Z",
+    week: 17,
+    year: 2026,
+    home: { id: "home" },
+    away: { id: "away" },
+  };
+
+  memory.records.set("games/game-17-rollover", { ...game, year: 2027 });
+  await assert.rejects(saveValidatedPick(db, "test-user", input, now), /season and week/);
+
+  memory.records.set("games/game-17-rollover", { ...game, week: 18 });
+  await assert.rejects(saveValidatedPick(db, "test-user", input, now), /season and week/);
+
+  memory.records.set("games/game-17-rollover", { ...game, date: "2027-02-01T00:00:00Z" });
+  await assert.rejects(saveValidatedPick(db, "test-user", input, now), /season and week/);
+  assert.equal(memory.records.has("users/test-user/seasons/2026/weeks/17/picks/game-17-rollover"), false);
+});
+
+test("synchronization rejects incorrect ESPN season metadata before writing games", async () => {
+  const memory = new MemoryFirestore();
+  const db = memory as unknown as FirebaseFirestore.Firestore;
+  const response = rolloverWeek17Scoreboard();
+  response.events![0].season = { year: 2025, type: 2 };
+
+  await assert.rejects(
+    synchronizeSchedule(db, 2026, 17, {
+      fetchImpl: jsonFetch(response),
+      afterCommit: async () => undefined,
+    }),
+    /wrong season or week/
+  );
+  assert.equal(memory.records.has("games/game-17-rollover"), false);
 });

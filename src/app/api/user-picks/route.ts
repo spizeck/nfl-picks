@@ -5,6 +5,7 @@ import {
   PickValidationError,
   saveValidatedPick,
 } from "@/lib/pick-storage";
+import { getNFLSeasonYear } from "@/lib/nfl-season";
 
 export async function POST(request: NextRequest) {
   try {
@@ -123,7 +124,7 @@ export async function GET(request: NextRequest) {
 
     const searchParams = request.nextUrl.searchParams;
     const week = searchParams.get("week");
-    const year = searchParams.get("year") || new Date().getFullYear().toString();
+    const year = searchParams.get("year") || getNFLSeasonYear().toString();
 
     if (!week) {
       return NextResponse.json(
